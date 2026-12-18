@@ -6,7 +6,7 @@
 
 [hive report](https://beeswarm67.sbs) · [knowledge book](https://beeswarm67.sbs/book) · [releases](https://github.com/adorablewhale/bss-public/releases)
 
-`v2.2.1-beta.1`
+`v2.2.2-beta.1`
 
 </div>
 
@@ -28,7 +28,7 @@ want your stats online? log in with discord at [beeswarm67.sbs](https://beeswarm
 
 ## recording (required)
 
-bss records your gameplay and every decision it makes — honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info — and sends it to the developer to improve the script. you agree once when it first loads; saying no cancels the launch. link a key on hive report to see your own charts. withdrawing consent in settings stops recording and unloads bss.
+bss records your gameplay and every decision it makes — honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info — and sends it to the developer only when a hive report key is linked. you agree once when it first loads; saying no cancels the launch. link a key on hive report to see your own charts. withdrawing consent in settings stops recording and unloads bss.
 
 ## files
 

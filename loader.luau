@@ -5,7 +5,7 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 
-local SCRIPT_URL = "https://raw.githubusercontent.com/adorablewhale/bss-public/v2.2.1-beta.1/bss.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/adorablewhale/bss-public/v2.2.2-beta.1/bss.lua"
 local CONSENT_VERSION = 3
 local ROOT = "bss-public-" .. tostring(game.Players.LocalPlayer.UserId)
 local CONSENT_PATH = ROOT .. "/consent.json"
@@ -98,7 +98,7 @@ local function promptConsent()
     stack.Parent = body
     for i, message in ipairs({
         "agree to recording to use bss",
-        "bss records your gameplay and every decision the script makes: honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info. it is sent to the developer and used only to improve the script.",
+        "bss records your gameplay and every decision the script makes: honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info. only a linked key enables uploads to the developer for script improvements.",
         "agreeing is required. no cancels the launch and nothing is recorded.",
         "link a key at beeswarm67.sbs to see your own charts. bss always starts paused and spending stays off until you allow it.",
     }) do
