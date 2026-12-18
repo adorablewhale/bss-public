@@ -5,8 +5,8 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 
-local SCRIPT_URL = "https://raw.githubusercontent.com/adorablewhale/bss-public/v2.1.0-beta.1/bss.lua"
-local CONSENT_VERSION = 2
+local SCRIPT_URL = "https://raw.githubusercontent.com/adorablewhale/bss-public/v2.2.0-beta.1/bss.lua"
+local CONSENT_VERSION = 3
 local ROOT = "bss-public-" .. tostring(game.Players.LocalPlayer.UserId)
 local CONSENT_PATH = ROOT .. "/consent.json"
 
@@ -97,10 +97,10 @@ local function promptConsent()
     stack.SortOrder = Enum.SortOrder.LayoutOrder
     stack.Parent = body
     for i, message in ipairs({
-        "Save session charts on this device?",
-        "Yes saves local samples of honey, bag, balloon, field, activity, nectar and buffs. Open these files at beeswarm67.sbs to see your graphs. No logs are uploaded.",
-        "No skips chart recording. Settings, action history and progression records still stay on this device. Change your choice under Settings.",
-        "Either choice starts paused. Spending is off until you allow it.",
+        "agree to recording to use bss",
+        "bss records your gameplay and every decision the script makes: honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info. it is sent to the developer and used only to improve the script.",
+        "agreeing is required. no cancels the launch and nothing is recorded.",
+        "link a key at beeswarm67.sbs to see your own charts. bss always starts paused and spending stays off until you allow it.",
     }) do
         local l = Instance.new("TextLabel")
         l.LayoutOrder = i
@@ -141,8 +141,8 @@ local function promptConsent()
         return b
     end
 
-    local declineBtn = makeBtn("No", false)
-    local acceptBtn = makeBtn("Yes", true)
+    local declineBtn = makeBtn("no, cancel", false)
+    local acceptBtn = makeBtn("i agree", true)
 
     declineBtn.MouseButton1Click:Connect(function() decision = false end)
     acceptBtn.MouseButton1Click:Connect(function() decision = true end)
@@ -154,7 +154,12 @@ local function promptConsent()
     return saveConsent(decision)
 end
 
-local consent = loadConsent() or promptConsent()
+local consent = loadConsent()
+if not (consent and consent.accepted == true) then consent = promptConsent() end
+if consent.accepted ~= true then
+    pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "bss", Text = "recording consent is required to use bss. launch cancelled.", Duration = 6}) end)
+    return
+end
 _G.BSSLoaderConfig = {
     root = ROOT, version = CONSENT_VERSION, consent = consent.accepted == true,
     scriptUrl = SCRIPT_URL,

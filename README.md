@@ -1,31 +1,43 @@
-# BSS public preview
+<div align="center">
 
-[Open Hive Report](https://beeswarm67.sbs/) to explore example data or view your own sessions.
+# bss
 
-## Version 2.1.0-beta.1
+**an all-in-one bee swarm simulator macro that figures out what your account needs next and goes and gets it.**
 
-This preview includes a release-pinned loader and the packaged public build. It keeps the previous release’s packaging format. The loader downloads this version from GitHub. No session data goes to GitHub or Hive Report.
+[hive report](https://beeswarm67.sbs) · [knowledge book](https://beeswarm67.sbs/book) · [releases](https://github.com/adorablewhale/bss-public/releases)
 
-## Your choices
+`v2.2.0-beta.1`
 
-- Each account starts paused on every launch. Older shared settings stay untouched. New profiles start in manual mode.
-- Review setup before applying it. Auto mode can adjust unpinned settings. Editing a setting pins your choice.
-- Start asks before claiming a hive, moving, collecting and converting. Basic farming is available without spending. Settings lets you allow extra jobs and resource use for one run. Stop clears this permission. Automatic bee replacement, sticker deletion and amulet rolling are disabled. You choose your own amulet rewards.
-- For major actions, Yes approves the displayed request once. No blocks that request until you choose Ask again in Settings. A timeout skips it. Preferences require writable local storage.
+</div>
 
-## Private charts
+## run it
 
-Choose Yes for session charts to write local JSONL samples. Choose No to skip recording. Settings, action receipts and progression records are still stored locally. Turning off charts discards queued samples and keeps existing files.
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/adorablewhale/bss-public/main/loader.luau"))()
+```
 
-Choose **Open log** on Hive Report and select files from the telemetry folder inside your account directory. The browser reads files locally. Use the session menu to switch runs, arrow keys to inspect the chart, or CSV export for the selected interval.
+want your stats online? log in with discord at [beeswarm67.sbs](https://beeswarm67.sbs), create a key, and use the loader it gives you instead.
 
-## Verification
+## what it does
 
-Preview tested offline with simulated accounts and viewports. Live gameplay and physical devices remain unverified.
+- **plans for you** — picks your next gear, works out every material it needs, and switches on the planters, sprouts, fights and blender crafts that get it
+- **farms smart** — token routing, rare tokens first, balloon blessing, pop star and guiding star windows, nectar balancing
+- **does the chores** — converting, planters, quests, mobs and bosses, puffshrooms, memory match, robo bear, stickers, dispensers
+- **asks first** — starts paused, spending stays off until you allow it for the run, and every big change is a yes / no
+- **looks good on phones** — touch-sized gui, a compact overview pill, and a full-screen focus mode
 
-## Version 2.0.0 · December 16, 2026
+## recording (required)
 
-- Phone layouts now adapt to portrait and landscape screens. Setup and Focus panels scroll on short displays.
-- Now and Focus use the same time window for banked honey per hour. Estimated planter times carry a ~ marker.
-- Progress tracking accounts for reserved ingredients and distinguishes paused challenges from completed runs.
-- The latest changes cover hive conversion, sprinkler placement, end-of-round rewards and Mechsquito tracking.
+bss records your gameplay and every decision it makes — honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info — and sends it to the developer to improve the script. you agree once when it first loads; saying no cancels the launch. link a key on hive report to see your own charts. withdrawing consent in settings stops recording and unloads bss.
+
+## files
+
+| file | |
+|---|---|
+| `loader.luau` | consent prompt, then loads the pinned release |
+| `bss.lua` | the script (obfuscated) |
+| `SHA256SUMS` | checksums for both |
+
+## notes
+
+beta: tested offline across nine account types and nine screen sizes and live on one account. your uploaded recordings are how problems get found and fixed.
