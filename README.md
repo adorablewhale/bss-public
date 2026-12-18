@@ -6,7 +6,7 @@
 
 [hive report](https://beeswarm67.sbs) · [knowledge book](https://beeswarm67.sbs/book) · [releases](https://github.com/adorablewhale/bss-public/releases)
 
-`v2.2.2-beta.1`
+`v2.2.3-beta.1`
 
 </div>
 
