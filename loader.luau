@@ -5,7 +5,7 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 
-local SCRIPT_URL = "https://raw.githubusercontent.com/adorablewhale/bss-public/v2.3.3-beta.1/bss.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/adorablewhale/bss-public/v2.3.4-beta.1/bss.lua"
 local CONSENT_VERSION = 3
 local ROOT = "bss-public-" .. tostring(game.Players.LocalPlayer.UserId)
 local CONSENT_PATH = ROOT .. "/consent.json"
