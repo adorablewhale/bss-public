@@ -1,1 +1,1 @@
-{"version": "2.3.7-beta.2", "sha256": "2a8b701bde750f21a1cbdda1c655d2c4d6fe3a78d4b513c6588917d06f0a1b72", "notes": "mutations use one neonberry per window, faster legendary/mythic rolls with auto-jelly, quest item uses work, spending reserves hold at startup, update rollback, settings menu honest"}
+{"version": "2.3.7-beta.3", "sha256": "dd65ffba0811cb206fec9184978838f3be95a7c95f706a8b4c1f9ba31f03a237", "notes": "uploads resume within 15 minutes when the site is resting; the site keeps uploads during database outages"}
