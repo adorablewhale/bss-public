@@ -1,1 +1,1 @@
-{"version": "2.3.7-beta.1", "sha256": "89f308f91cdc3d5b0def20469a54fe09485c44a0eba05ef8ea7d0965cbcfc2d1", "notes": "auto rejoin on, beequip and planter fixes, star saw stops wasting stingers, settings backup, smaller uploads"}
+{"version": "2.3.7-beta.2", "sha256": "2a8b701bde750f21a1cbdda1c655d2c4d6fe3a78d4b513c6588917d06f0a1b72", "notes": "mutations use one neonberry per window, faster legendary/mythic rolls with auto-jelly, quest item uses work, spending reserves hold at startup, update rollback, settings menu honest"}
