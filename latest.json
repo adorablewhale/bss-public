@@ -1,1 +1,1 @@
-{"version": "2.3.7-beta.3", "sha256": "dd65ffba0811cb206fec9184978838f3be95a7c95f706a8b4c1f9ba31f03a237", "notes": "uploads resume within 15 minutes when the site is resting; the site keeps uploads during database outages"}
+{"version": "2.3.7-beta.4", "sha256": "c984a2660d7d507b2120ef2316b4b27957550467d0c17fcfbbd5b20950a420e8", "notes": "coconut crab only when the hive can finish it; recordings kept on disk until the site has them"}
