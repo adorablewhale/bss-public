@@ -6,7 +6,7 @@
 
 **a bee swarm simulator script that works out what your account needs next and goes and gets it.**
 
-[get started](https://beeswarm67.sbs/start) · [guides](https://beeswarm67.sbs/guides) · [how it decides](https://beeswarm67.sbs/book) · [what's new](https://beeswarm67.sbs/changelog) · v2.3.7-beta.10, beta
+[get started](https://beeswarm67.sbs/start) · [guides](https://beeswarm67.sbs/guides) · [how it decides](https://beeswarm67.sbs/book) · [what's new](https://beeswarm67.sbs/changelog) · v2.3.7-beta.11, beta
 
 </div>
 
