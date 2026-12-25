@@ -3,7 +3,8 @@
 -- itself: it has unloaded by then, so whatever goes wrong in here ends with the version it came from running again.
 local SITE = "https://beeswarm67.sbs"
 local GITHUB = "https://raw.githubusercontent.com/adorablewhale/bss-public/"
-local CONSENT_VERSION = 3
+local CONSENT_VERSION = 4 -- a new number asks everybody again, also the accounts nobody sits at. the build gives it to src/telemetry.lua too
+local NEEDS = "beeswarm67.sbs/start says what you need."
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 local HttpService = game:GetService("HttpService")
@@ -14,25 +15,35 @@ local Players = game:GetService("Players")
 -- a console error is invisible on a phone: say it where the player looks
 local function say(text)
     warn("bss loader: " .. text)
-    pcall(function()
-        game:GetService("StarterGui"):SetCore("SendNotification", { Title = "bss", Text = text, Duration = 8 })
-    end)
+    local function show()
+        return pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", { Title = "bss", Text = text, Duration = text:find("beeswarm67.sbs/", 1, true) and 20 or 8 }) -- an address takes longer to read
+        end)
+    end
+    -- started from autoexec on a slow phone, the game's own notices can still be on their way
+    if not show() then task.spawn(function() for _ = 1, 20 do task.wait(1); if show() then return end end end) end
 end
 
 if game.PlaceId ~= 1537690962 then return say("bss only runs in bee swarm simulator.") end
-if type(loadstring) ~= "function" then return say("this executor cannot run bss: it has no loadstring.") end
+if type(loadstring) ~= "function" then return say("this executor cannot run bss: it has no loadstring. " .. NEEDS) end
 while not Players.LocalPlayer do task.wait(0.1) end
 local player = Players.LocalPlayer
 local ROOT = "bss-public-" .. tostring(player.UserId)
 local CONSENT_PATH = ROOT .. "/consent.json"
 local LOGIN_PATH = ROOT .. "/login.json" -- {key, person, ok: when the site last said yes}
+local OPEN_PATH = ROOT .. "/login-open.json" -- the link that waits for its login: {link, secret, code, made, ends}
+local ASK_PATH = ROOT .. "/consent-open.json" -- the question about the recordings while its window is open: {version, text, made}, for the phone helper
 local KEPT = ROOT .. "/bss-last-good.lua" -- a script that ran two healthy minutes here (telemetry.lua moves .pending there)
 
+-- a yes to this question, or to the one before it: whoever gave that one farms on, records nothing, and is asked inside (telemetry.lua, T.former). 3 was the
+-- first one without whose yes nothing starts
+local function yesTo(version) return type(version) == "number" and version >= 3 and version <= CONSENT_VERSION and version or nil end
 -- an older version that updates itself says so with these two, a rejoin with its own
 local given, update = _G.BSSLoaderConfig, _G.BSSHandoff
-if type(given) ~= "table" or given.root ~= ROOT or given.version ~= CONSENT_VERSION or given.consent ~= true
+if type(given) ~= "table" or given.root ~= ROOT or not yesTo(given.version) or given.consent ~= true
     or type(update) ~= "table" or os.time() - (tonumber(update.at) or 0) > 180 then given, update = nil, nil end
-local rejoined = type(_G.BSSReconnectHandoff) == "table"
+local rejoin = _G.BSSReconnectHandoff
+if type(rejoin) ~= "table" or os.time() - (tonumber(rejoin.at) or 0) > 600 then rejoin = nil end
 
 local function running()
     local m = _G.BSSManager
@@ -41,11 +52,16 @@ end
 
 -- after a rejoin bss reloads itself and keeps farming. a loader in autoexec that came second started it again, paused
 local function waitForOther()
-    local waited = false
-    for _ = 1, 20 do
+    local waited, left = false, nil
+    for n = 0, 20 do
         local ok, h = pcall(function() return TeleportService:GetTeleportSetting("BSSReconnect") end)
         if not ok or type(h) ~= "table" or h.userId ~= player.UserId or os.time() - (tonumber(h.at) or 0) > 600 then break end
-        task.wait(0.5)
+        if n == 20 then left = h else task.wait(0.5) end
+    end
+    -- nobody came for it: this executor starts nothing by itself after a teleport, so this start is the one that goes on farming
+    if left and left.root == ROOT then
+        rejoin = left
+        pcall(function() TeleportService:SetTeleportSetting("BSSReconnect", false) end)
     end
     while tonumber(_G.BSSLoading) and os.time() - _G.BSSLoading < 180 do
         waited = true
@@ -53,23 +69,74 @@ local function waitForOther()
     end
     return waited
 end
-local waited = not update and not rejoined and waitForOther()
+local waited = not update and not rejoin and waitForOther()
+-- the script takes up to a minute on a slow phone to put itself together. an executor that runs its autoexec and the reload of a rejoin put a
+-- second one on top of the first in that time, and the two shared one manager. (nobody is loading: that start failed, this one goes ahead)
+for _ = 1, update and 0 or 240 do
+    local half = _G.BSSManager
+    if type(half) ~= "table" or half.alive ~= true or half.ready ~= false or not tonumber(_G.BSSLoading) then break end
+    waited = true
+    task.wait(0.5)
+end
 local m = running()
 if m and m.root ~= ROOT then return say("another bss is running. unload it first.") end
-if m and (waited or type(m.state) == "table" and m.state.enabled == true) then return say("bss is already running.") end
+local farming = m and type(m.state) == "table" and m.state.enabled == true
+-- (the first one came up paused because it did not know of the rejoin: this one does, and goes on farming)
+if m and (farming or waited and not (rejoin and rejoin.resume == true)) then return say("bss is already running.") end
 
-local function loadConsent()
-    if update then return true end
-    local ok, data = pcall(function() return HttpService:JSONDecode(readfile(CONSENT_PATH)) end)
-    return ok and type(data) == "table" and data.version == CONSENT_VERSION and data.accepted == true
+local function decode(text)
+    local ok, data = pcall(function() return HttpService:JSONDecode(text) end)
+    return ok and type(data) == "table" and data or {}
+end
+local function readJson(path)
+    local ok, text = pcall(function() return readfile(path) end)
+    return ok and decode(text) or {}
+end
+local function writeJson(path, data)
+    return pcall(function()
+        local folder = path:match("^(.-)/")
+        if not (isfolder and isfolder(folder)) then pcall(makefolder, folder) end
+        writefile(path, HttpService:JSONEncode(data))
+    end)
 end
 
--- only a yes is kept: before it, and after a no, nothing is written
+-- several games on one phone are small windows. bss android (the phone helper) shows the question and the login on its page as well, for somebody
+-- to press there. it says every few seconds that it is there; without it nothing of this happens
+local function helper()
+    local s = readJson(ROOT .. "/studio-status.json")
+    return s.backend == "bss-android" and math.abs(os.time() - (tonumber(s.utc) or 0)) < 60
+end
+-- started by bss android's own loader (autoexec)? then true while that will try again by itself, false when this was the last time. nil: by hand
+local function phone()
+    local a = _G.BSSAndroid
+    if type(a) == "table" then return a.again end
+end
+-- what somebody pressed there: {at, ..}, taken once and only while it is fresh. whatever else lies there is thrown away
+local taken = {}
+local function pressed(name)
+    local path = ROOT .. "/" .. name
+    local there, text = pcall(function() return readfile(path) end)
+    if not there then return nil end
+    pcall(function() delfile(path) end)
+    local said = decode(text)
+    local at = tonumber(said.at)
+    if not at or at == taken[name] or os.time() - at >= 120 or os.time() - at < -5 then return nil end
+    taken[name] = at -- an executor that deletes nothing would take it again every second
+    return said
+end
+
+local agreed = CONSENT_VERSION -- the question they said yes to
+local function loadConsent()
+    local data = readJson(CONSENT_PATH)
+    if data.accepted == true and yesTo(data.version) then agreed = data.version; return true end
+    -- (a new no counts more than what an update brings along)
+    if update and data.version ~= CONSENT_VERSION then agreed = given.version; return true end
+    return false
+end
+
+-- only a yes is kept: before it, and after a no, nothing is written (but for the question itself, when the phone helper is there to show it)
 local function saveConsent()
-    pcall(function() if not (isfolder and isfolder(ROOT)) then makefolder(ROOT) end end)
-    pcall(function()
-        writefile(CONSENT_PATH, HttpService:JSONEncode({ version = CONSENT_VERSION, accepted = true, decidedAt = os.time(), source = "loader" }))
-    end)
+    writeJson(CONSENT_PATH, { version = CONSENT_VERSION, accepted = true, decidedAt = os.time(), source = "loader" })
 end
 
 local BLACK, WHITE, GREY = Color3.new(0, 0, 0), Color3.new(1, 1, 1), Color3.fromRGB
@@ -80,7 +147,7 @@ local function make(class, props, parent)
     return x
 end
 
--- one window for the question and for the login. o: name, rows ({text, size, colour, font}), no, yes, beside (a small one at the side while
+-- one window for the question and for the login. o: name, rows ({text, size, colour, font, select, hidden}), no, yes, beside (a small one at the side while
 -- bss is running). w.answer is what was pressed, w.open() whether it is still there
 local function window(o)
     local gui = make("ScreenGui", { Name = o.name, ResetOnSpawn = false, DisplayOrder = 2000,
@@ -118,7 +185,8 @@ local function window(o)
     for i, row in ipairs(o.rows) do
         local label = make(row.select and "TextBox" or "TextLabel", { Name = "Row" .. i, LayoutOrder = i, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
             Text = row[1], TextSize = row[2], TextColor3 = row[3], TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left }, body)
-        if row.select then pcall(function() label.TextEditable = false; label.ClearTextOnFocus = false end); label.Visible = false end
+        if row.select then pcall(function() label.TextEditable = false; label.ClearTextOnFocus = false end) end
+        if row.hidden then label.Visible = false end
         pcall(function() label.Font = Enum.Font[row[4]] end)
         w.rows[i] = label
     end
@@ -160,16 +228,31 @@ end
 
 -- true, false, or nil when a second loader took the question over
 local function promptConsent()
-    local w = window({ name = "BSSConsentModal", no = "no, cancel", yes = "i agree", rows = {
+    local rows = {
         { "agree to recording to use bss?", 23, WHITE, "BuilderSansExtraBold" },
-        { "bss keeps a record of how it plays on this device: honey, bag, buffs, fields, jobs, settings, errors, hive, inventory and device info. "
-            .. "to log you in, beeswarm67.sbs gets your roblox name and id, and keeps when bss last started and in which version. the record is only sent if you switch that on there: then the developer gets it too, to improve the script. "
+        { "bss keeps a record of how it plays on this device: honey, bag, buffs, fields, jobs, settings, errors, hive, inventory, quests and the rest of your game save, and device info. "
+            .. "to log you in, beeswarm67.sbs gets your roblox name and id, and keeps when bss last started, whether it is running and in which version. the record is only sent if you switch that on there: then the developer gets it too, to improve the script. "
             .. "it also updates itself.", 16, GREY(184, 184, 184), "BuilderSans" },
         { "no closes it and nothing is kept. bss starts paused, and spending stays off until you allow it.", 14, GREY(132, 132, 132), "BuilderSans" },
-    } })
+    }
+    local w = window({ name = "BSSConsentModal", no = "no, cancel", yes = "i agree", rows = rows })
     if not w then return nil end
-    while w.answer == nil and w.open() do task.wait(0.05) end
+    local asked, looked
+    while w.answer == nil and w.open() do
+        if os.time() ~= looked then
+            looked = os.time()
+            -- word for word what this window says. the answer counts for this version of it and nothing else
+            if not asked and helper() then
+                asked = writeJson(ASK_PATH, { version = CONSENT_VERSION, text = rows[1][1] .. "\n\n" .. rows[2][1] .. "\n\n" .. rows[3][1], made = os.time() })
+            end
+            local said = asked and pressed("consent-answer.json")
+            if said and said.version == CONSENT_VERSION and type(said.yes) == "boolean" then w.answer = said.yes end
+        end
+        task.wait(0.05)
+    end
     local decision = w.answer
+    -- (no answer: a second loader has the window now, and the file is its own)
+    if asked and decision ~= nil then pcall(function() delfile(ASK_PATH) end) end
     w.close()
     return decision
 end
@@ -179,26 +262,13 @@ if not loadConsent() then
     if answer == nil then return end
     if not answer then return say("closed. bss needs the recording to run, and kept nothing.") end
     saveConsent()
+else
+    pcall(function() delfile(ASK_PATH) end) -- the game was closed while it asked
 end
 
-local function readJson(path)
-    local ok, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
-    return ok and type(data) == "table" and data or {}
-end
-local function writeJson(path, data)
-    return pcall(function()
-        local folder = path:match("^(.-)/")
-        if isfolder and not isfolder(folder) then makefolder(folder) end
-        writefile(path, HttpService:JSONEncode(data))
-    end)
-end
-local function decode(text)
-    local ok, data = pcall(function() return HttpService:JSONDecode(text) end)
-    return ok and type(data) == "table" and data or {}
-end
-
--- status, body and headers (small letters) of the site's answer. status 0: no answer, nil: this executor cannot ask at all
-local function ask(method, path, body, key)
+-- status, body and headers (small letters) of the site's answer. status 0: no answer, nil: this executor cannot ask at all.
+-- stop: true when nobody waits for it any more
+local function ask(method, path, body, key, stop)
     local send = request or http_request or (syn and syn.request) or (http and http.request)
     if type(send) ~= "function" then return nil end
     local headers = { ["Content-Type"] = "application/json", Authorization = key and ("Bearer " .. key) or nil }
@@ -209,7 +279,7 @@ local function ask(method, path, body, key)
         res, back = ok and r, true
     end)()
     for _ = 1, 900 do
-        if back then break end
+        if back or stop and stop() then break end
         task.wait(0.1)
     end
     if type(res) ~= "table" then return 0, "", {} end
@@ -227,6 +297,24 @@ local function knownKey()
     if type(shared) == "table" and goodKey(shared.key) then return shared.key end
     local own = readJson(ROOT .. "/cloud.json").key
     return goodKey(own) and own or nil
+end
+
+-- they switched the web report on at the login: the same as pasting a key was. one file for every account of this device, and clones that
+-- start together read it while another one writes it. caught half written it stays as it is: written anew it would hold this account only.
+-- the copy in the account's own folder is enough, the script puts it back into the shared file at its next start
+local function share(key)
+    local mine, path = { key = key, savedAt = os.time() }, "bss-shared/hive-report.json"
+    writeJson(ROOT .. "/cloud.json", mine)
+    for try = 1, 5 do
+        local there, text = pcall(function() return readfile(path) end)
+        local ok, all = pcall(function() return HttpService:JSONDecode(text) end)
+        if not there or ok and type(all) == "table" then
+            all = there and all or {}
+            all[tostring(player.UserId)] = mine
+            return writeJson(path, all)
+        end
+        if try < 5 then task.wait(0.2) end
+    end
 end
 
 -- sha-256 in plain luau, for executors without one. three million characters take a few seconds, so the game may draw in between
@@ -283,6 +371,7 @@ _G.BSSSha256 = sha256 -- the script checks its own updates with it
 -- the script itself, or nil and why: "login" (nobody, taken back, another account's key), "cannot" (no http), or words for the player.
 -- github names the version and its checksum, the site sends the file. nothing runs that github does not name: the site alone, or
 -- somebody between it and here, cannot hand out a changed script
+local got = {} -- the version and the checksum of what was fetched
 local function fetchScript(key)
     local why
     for try = 1, 4 do
@@ -295,12 +384,16 @@ local function fetchScript(key)
             local status, body = ask("GET", "/api/script?roblox=" .. player.UserId .. "&version=" .. feed.version, nil, key)
             if status == nil then return nil, "cannot" end
             -- (a page that only stands in front of the site says 403 too, but not with its words)
-            if (status == 401 or status == 403) and type(decode(body).error) == "string" then return nil, "login" end
+            if (status == 401 or status == 403) and type(decode(body).error) == "string" then
+                if key == saved.key and saved.ok then saved.ok = nil; writeJson(LOGIN_PATH, saved) end -- the kept copy is not for this key any more
+                return nil, "login"
+            end
             why = status == 503 and "beeswarm67.sbs is resting" or "beeswarm67.sbs does not answer"
             if status == 200 then
                 local chunk, err
                 if #body > 10000 and sha256(body) == named then chunk, err = loadstring(body) else err = "it does not match its checksum" end
                 if chunk then
+                    got.to, got.sha = feed.version, named
                     saved.key, saved.ok = key, os.time()
                     writeJson(LOGIN_PATH, saved)
                     pcall(function() writefile(KEPT .. ".pending", body); writefile(KEPT .. ".pending.txt", feed.version) end)
@@ -313,79 +406,106 @@ local function fetchScript(key)
     end
     return nil, why
 end
--- the site is down: the script that ran here last still starts, for a week
+-- the site is down: the script that ran here last still starts, for a day after the site's last yes. a time that is still to come is no yes of the site
+-- (five minutes are a clock that was set right since). src/reconnect.lua has the same rule in its queued reload
 local function keptScript()
-    if not goodKey(saved.key) or os.time() - (tonumber(saved.ok) or 0) > 7 * 86400 then return nil end
+    local age = type(saved.ok) == "number" and os.time() - saved.ok
+    if not goodKey(saved.key) or not (age and age >= -300 and age <= 86400) then return nil end
     local ok, src = pcall(function() return #readfile(KEPT .. ".txt") > 0 and readfile(KEPT) end)
     return ok and type(src) == "string" and #src > 10000 and loadstring(src) or nil
 end
 
 -- the login: a link for the browser and four letters to compare. true once this account has a key. the site hears nothing before the
--- button is pressed: a window nobody looks at must not ask it all day
+-- button is pressed: a window nobody looks at must not ask it all day.
+-- a phone can close the game while its browser is in front. the start after that goes on with the link that is out there: a new one
+-- would leave the login that was just made to nobody
+local ended -- this account had a login, and the site does not take it any more
+local function ours(link) return type(link) == "string" and link:sub(1, #SITE + 1) == SITE .. "/" end
 local function login(beside)
     local w = window({ name = "BSSLogin", no = beside and "later" or "close", yes = "copy the link", beside = beside, rows = {
-        { beside and "the new bss needs a login" or "log in to use bss", 23, WHITE, "BuilderSansExtraBold" },
+        { beside and "the new bss needs a login" or ended and "log in again to use bss" or "log in to use bss", 23, WHITE, "BuilderSansExtraBold" },
         { "", 16, GREY(184, 184, 184), "BuilderSans" },
-        { "", 13, GREY(184, 184, 184), "BuilderSans", select = true },
+        { "", 34, WHITE, "BuilderSansExtraBold", hidden = true },
+        { "", 13, GREY(184, 184, 184), "BuilderSans", select = true, hidden = true },
         { "", 14, GREY(132, 132, 132), "BuilderSans" },
+        { 'or press "log in with discord" on the page of the phone helper. it opens the same link there.', 14, GREY(132, 132, 132), "BuilderSans", hidden = true },
     } })
     if not w then return false end
     local copy = setclipboard or toclipboard or set_clipboard or (syn and syn.write_clipboard)
     local hands = type(copy) == "function"
-    local link, secret, made, ends, nextAsk
+    local link, secret, code, made, ends, nextAsk
     local function tell(i, text) w.rows[i].Text = text end
-    local function hand() -- the link, into the clipboard or to select
+    local function closed() return w.answer == false or not w.open() end
+    local function hand(again) -- the link, into the clipboard or to select. who presses again did not get it: some executors only say they copied
         local ok = hands and pcall(copy, link)
-        w.rows[3].Visible = not ok
-        tell(4, (ok and "copied. " or "select the link above and copy it. ") .. "waiting for you, this closes by itself.")
+        w.rows[4].Visible = again or not ok
+        tell(5, (ok and (again and "copied again, or select the link above. " or "copied. ") or "select the link above and copy it. ") .. "waiting for you, this closes by itself.")
+    end
+    local function out() -- a link is out: what to do with it
+        tell(2, "paste the link in a browser, here or on another device, log in with discord and press connect. the page shows this code:")
+        tell(3, code:upper())
+        w.rows[3].Visible = true
+        tell(4, link)
+        w.buttons.Yes.Text = hands and "copy it again" or "show the link"
+    end
+    local function gone(text, button) -- no link: what happened to it
+        link = nil
+        pcall(function() delfile(OPEN_PATH) end)
+        tell(2, text)
+        tell(5, "")
+        w.rows[3].Visible, w.rows[4].Visible = false, false
+        w.buttons.Yes.Text = button
     end
     local function fresh()
         link = nil
-        tell(4, "one moment..")
-        local status, body = ask("POST", "/api/pair", { id = player.UserId, name = player.Name })
+        tell(5, "one moment..")
+        local status, body = ask("POST", "/api/pair", { id = player.UserId, name = player.Name }, nil, closed)
         local d = decode(body or "")
-        if (status == 200 or status == 201) and type(d.link) == "string" and d.link:sub(1, #SITE + 1) == SITE .. "/" and type(d.secret) == "string" then
+        if (status == 200 or status == 201) and ours(d.link) and type(d.secret) == "string" then
             made = os.time()
-            link, secret, ends, nextAsk = d.link, d.secret, made + (tonumber(d.seconds) or 600), made + 3
-            tell(2, "paste the link in your browser, log in with discord and press connect. the page shows the same code as here:  " .. tostring(d.code):upper())
-            tell(3, link)
-            w.buttons.Yes.Text = hands and "copy it again" or "show the link"
+            link, secret, code, ends, nextAsk = d.link, d.secret, tostring(d.code), made + (tonumber(d.seconds) or 600), made + 3
+            writeJson(OPEN_PATH, { link = link, secret = secret, code = code, made = made, ends = ends })
+            out()
             hand()
         else
-            tell(2, status == nil and "this executor cannot log in: it has no http requests."
-                or status == 429 and "too many tries. wait a few minutes." or status == 503 and "beeswarm67.sbs is resting. try again later." or "beeswarm67.sbs does not answer.")
-            tell(4, "")
-            w.buttons.Yes.Text = "try again"
+            gone(status == nil and "this executor cannot log in: it has no http requests. " .. NEEDS
+                or status == 429 and "too many tries. wait a few minutes." or status == 503 and "beeswarm67.sbs is resting. try again later." or "beeswarm67.sbs does not answer.", "try again")
         end
     end
-    tell(2, "once for this roblox account: get the link, open it in your browser and log in with discord. there is no key to copy.")
+    tell(2, ended and "the login of this roblox account ended: it was logged out on beeswarm67.sbs, or newer logins took its place. get a new link, open it in your browser and log in with discord."
+        or "once for this roblox account: get the link, open it in your browser and log in with discord. there is no key to copy.")
     if not hands then w.buttons.Yes.Text = "get the link" end
+    local before = readJson(OPEN_PATH)
+    if ours(before.link) and type(before.secret) == "string" and (tonumber(before.made) or math.huge) <= os.time() and (tonumber(before.ends) or 0) > os.time() then
+        link, secret, code, made, ends, nextAsk = before.link, before.secret, tostring(before.code), before.made, before.ends, os.time()
+        out()
+        tell(5, "this link is still open. waiting for you, this closes by itself.")
+    end
+    local looked
     while w.open() do
         if w.answer == false then break end
+        if os.time() ~= looked then
+            looked = os.time()
+            w.rows[6].Visible = helper()
+            if not link and w.answer == nil and pressed("login-wanted.json") then w.answer = true end -- the button on the helper's page is this window's button
+        end
         if w.answer == true then
             w.answer = nil
-            if link then hand() else fresh() end
+            if link then hand(true) else fresh() end
         end
         if link and os.time() >= ends then
-            link = nil
-            tell(2, "the link ran out. get a new one.")
-            tell(4, "")
-            w.rows[3].Visible = false
-            w.buttons.Yes.Text = "new link"
+            gone("the link ran out. get a new one.", "new link")
         elseif link and os.time() >= nextAsk then
             nextAsk = os.time() + (os.time() - made < 60 and 3 or 5)
-            local status, body = ask("POST", "/api/pair/claim", { secret = secret })
+            local status, body = ask("POST", "/api/pair/claim", { secret = secret }, nil, closed)
             local d = decode(body or "")
             if status == 200 and goodKey(d.key) then
                 saved = { key = d.key, person = type(d.person) == "string" and d.person or nil, ok = os.time() }
                 writeJson(LOGIN_PATH, saved)
-                if d.upload == true then -- they switched the web report on there: the same as pasting a key was
-                    local all = readJson("bss-shared/hive-report.json")
-                    all[tostring(player.UserId)] = { key = d.key, savedAt = os.time() }
-                    if not writeJson("bss-shared/hive-report.json", all) then writeJson(ROOT .. "/cloud.json", { key = d.key, savedAt = os.time() }) end
-                end
+                pcall(function() delfile(OPEN_PATH) end)
+                if d.upload == true then share(d.key) end
                 w.close()
-                say("logged in as " .. (saved.person or "somebody without a name") .. ". " .. (d.upload == true and "your progress goes to the web report." or "how you play is not sent anywhere."))
+                say("logged in as " .. (saved.person or "somebody without a name") .. ". " .. (d.upload == true and "your progress goes to the web report: beeswarm67.sbs/app" or "how you play is not sent anywhere."))
                 return true
             elseif status == 410 then
                 ends = 0
@@ -393,6 +513,7 @@ local function login(beside)
         end
         task.wait(0.1)
     end
+    if w.answer == false and not beside then say(phone() ~= nil and "closed. it asks again when this game starts the next time." or "closed. run the line again when you want to log in.") end
     w.close()
     return false
 end
@@ -442,19 +563,20 @@ local key = knownKey()
 local chunk, why
 if key then chunk, why = fetchScript(key) else why = "login" end
 if not chunk and why == "login" then
+    ended = key ~= nil and key == saved.key
     if update then done(); return bringBack("nobody is logged in", "login") end
     done() -- however long it takes: a start that comes in meanwhile asks for itself and takes this window's place
     if not login() then return end
     _G.BSSLoading = mine
     chunk, why = fetchScript(saved.key)
 end
-if not chunk and not update then chunk = keptScript() end
+if not chunk and not update and why ~= "login" then chunk = keptScript() end -- (the site said no: that is an answer)
 if not chunk then
     done()
     local never = why == "cannot" and "never" or nil
     if never then why = "this executor has no http requests" elseif why == "login" then why = "the login was not accepted" end
     if update then return bringBack(why, never) end
-    return say("could not get bss: " .. tostring(why) .. ". run it again in a moment.")
+    return say("could not get bss: " .. tostring(why) .. "." .. (never and " " .. NEEDS or phone() and " it tries again by itself." or " run it again in a moment."))
 end
 -- a slow phone is still loading the hive: bss needs the account's stats to start
 for _ = 1, 240 do
@@ -463,13 +585,20 @@ for _ = 1, 240 do
 end
 -- the reload after a rejoin came in while this one was downloading: it knows whether the account was farming
 if _G.BSSLoading ~= mine then return end
-_G.BSSLoaderConfig = { root = ROOT, version = CONSENT_VERSION, consent = true }
-if update then update.at = os.time(); _G.BSSHandoff = update end
 -- on its own: roblox stops a script that computes for too long, and with it whoever called it. here somebody is left to notice
-local ok, result
-local run = task.defer(function() ok, result = pcall(chunk) end)
-repeat task.wait() until ok ~= nil or coroutine.status(run) == "dead"
-if ok == nil then ok, result = false, "roblox stopped it while it was loading" end
+local function start(chunk)
+    _G.BSSLoaderConfig = { root = ROOT, version = agreed, consent = true }
+    if update then update.at = os.time(); _G.BSSHandoff = update end
+    -- a slow site or a login on the way must not turn a farming account into a paused one: the script takes ten minutes at most
+    if rejoin then rejoin.at = os.time(); _G.BSSReconnectHandoff = rejoin end
+    local ok, result
+    local run = task.defer(function() ok, result = pcall(chunk) end)
+    repeat task.wait() until ok ~= nil or coroutine.status(run) == "dead"
+    if ok == nil then ok, result = false, "roblox stopped it while it was loading" end
+    return ok, result
+end
+local before = _G.BSSManager
+local ok, result = start(chunk)
 done()
 if update then
     local new = _G.BSSManager
@@ -483,5 +612,21 @@ if update then
         return bringBack(ok and "a part of it failed: " .. tostring(broken) or tostring(result):sub(1, 120), "never")
     end
 end
-if not ok then return say("bss did not start: " .. tostring(result):gsub("^.-:%d+: ", ""):gsub("^bss: ", "")) end
+-- a version that does not start on this device: the one that ran here before it, or nobody plays until the next release
+if not ok and got.to and not (type(before) == "table" and before.alive) then
+    local named, old = pcall(readfile, KEPT .. ".txt")
+    local kept = named and old ~= got.to and keptScript()
+    if kept then
+        local half = _G.BSSManager
+        if type(half) == "table" then
+            if half.Unload then pcall(half.Unload) end
+            half.alive = false
+        end
+        _G.BSSManager, _G.BSS = nil, nil
+        _G.BSSUpdateFailed = { to = got.to, sha = got.sha, error = tostring(result):sub(1, 300), at = os.time() } -- it says so, and does not try it again
+        local again, value = start(kept)
+        if again then return value end
+    end
+end
+if not ok then return say("bss did not start: " .. tostring(result):gsub("^.-:%d+: ", ""):gsub("^bss: ", "") .. ". help: beeswarm67.sbs/guides/troubleshooting") end
 return result
