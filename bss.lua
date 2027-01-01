@@ -24,12 +24,14 @@ local function say(text)
     if not show() then task.spawn(function() for _ = 1, 20 do task.wait(1); if show() then return end end end) end
 end
 
--- the hive hub is another place of the same game. the script goes there by itself when it pays and writes down until when: only then does it start there
+-- the hive hub and the round of the retro swarm challenge are other places of the same game. the script goes there by itself when it pays and writes down
+-- where to and until when: only then does it start there
+local AWAY = { [15579077077] = "hub", [17579225831] = "brick" }
 local function onTrip()
     local ok, trip = pcall(function() return HttpService:JSONDecode(readfile("bss-public-" .. tostring(Players.LocalPlayer.UserId) .. "/hub-trip.json")) end)
-    return ok and type(trip) == "table" and trip.to ~= "brick" and (tonumber(trip.untilUtc) or 0) > os.time()
+    return ok and type(trip) == "table" and (trip.to == "brick" and "brick" or "hub") == AWAY[game.PlaceId] and (tonumber(trip.untilUtc) or 0) > os.time()
 end
-if game.PlaceId ~= 1537690962 and not (game.PlaceId == 15579077077 and onTrip()) then return say("bss only runs in bee swarm simulator.") end
+if game.PlaceId ~= 1537690962 and not (AWAY[game.PlaceId] and onTrip()) then return say("bss only runs in bee swarm simulator.") end
 if type(loadstring) ~= "function" then return say("this executor cannot run bss: it has no loadstring. " .. NEEDS) end
 while not Players.LocalPlayer do task.wait(0.1) end
 local player = Players.LocalPlayer
